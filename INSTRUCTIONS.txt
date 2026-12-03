@@ -1,0 +1,943 @@
+================================================================================================
+ ROUTA ROBOTICS  -  TOOL TO ANALYSE AND OPTIMISE INTERNAL TRANSPORT ROUTES
+ USER GUIDE, METHODOLOGY AND LIVE-DEMO SCRIPT
+ Prototype for the term paper "Digital Technology & AI" - Group 2 (CBS International Business School)
+================================================================================================
+
+This document explains EVERYTHING the tool does: how to install it, how a company uses it, what
+data it asks for (and why, according to the paper), how every number was calculated, what it is
+based on, what is assumed and what is calculated, what it does NOT do, and how to present it live.
+
+If you only have 5 minutes, read sections 1, 3 and 10.
+
+CONTENTS
+  1.  What it is and who it is for
+  2.  What the folder contains
+  3.  Installation and running (Mac, Windows and VS Code)
+  4.  How to use it, screen by screen
+  5.  What data the company must provide (and where it comes from in the paper)
+  6.  How it works inside, with the formulas and the real numbers of the example
+        6.1  Common base: distances, cycle time and work hours
+        6.2  Module 1 - Route consolidation (how it was optimised)
+        6.3  Module 2 - Robot fleet and simulator
+        6.4  Module 3 - Savings: how the gains were calculated
+  7.  What comes from the paper, what is our assumption and what is calculated
+  8.  What we based it on
+  9.  Limits of the prototype (what it does NOT prove)
+  10. Live demo script (6 to 7 minutes)
+  11. Likely questions and how to answer them
+  12. If something goes wrong
+  13. Glossary
+  14. Trying other scenarios
+
+
+================================================================================================
+1. WHAT IT IS AND WHO IT IS FOR
+================================================================================================
+
+It is a web application that runs on your computer (Python + Streamlit). A company "arrives", uploads
+an Excel file with the data of its internal transport (plant points and routes) and the tool answers
+three questions, which are the three ideas of the proposal we chose:
+
+  IDEA 1  Route consolidation tool              ->  Module 1
+          "How much transport work is left over just by reorganising the routes?"
+
+  IDEA 2  Interactive AMR simulator             ->  Module 2
+          "How many robots are needed and what would a full shift look like?"
+          (plant map, robots moving, picking up, delivering and charging)
+
+  IDEA 3  Automation savings calculator         ->  Module 3
+          "How much money is saved? Manual vs. consolidate vs. subscribe vs. buy."
+
+The three modules are chained; the output of one is the input of the next:
+
+   Your data (Excel)
+        |
+        v
+   STEP 0   Data validation ----(if there is a ❌, it does not move on until fixed)
+        |
+        v
+   MODULE 1 Consolidation  ->  "work hours per year" (today and consolidated) and circuits
+        |
+        v
+   MODULE 2 Fleet + simulation  ->  "number of robots" and service KPIs
+        |
+        v
+   MODULE 3 Savings  ->  positions, annual costs, investment, payback
+        |
+        v
+   SUMMARY  Conclusion on one screen + pilot indicator dashboard + Excel report
+
+Who it is for: (a) the team, to explain and demonstrate the solution; (b) as a model of what ROUTA
+would do with a customer: the customer hands over its data (paper, section 4.3), ROUTA analyses it
+and returns a route proposal, a fleet and a business case.
+
+IMPORTANT: the example data that comes with the tool is INVENTED. It is calibrated to resemble the
+paper's hypothetical scenario (28 routes, 30 -> 24 -> 15 positions, 5 robots), but it is NOT Bosch
+data nor measured results. The paper itself says this is a hypothetical scenario and that the
+audited losses and the real demand are not yet proven.
+
+
+================================================================================================
+2. WHAT THE FOLDER CONTAINS
+================================================================================================
+
+  app.py                      The interface (what you see on screen). Run with Streamlit.
+  modelos.py                  All the calculation: validation, consolidation, fleet, simulation and
+                              finance. No interface, so it can be explained and tested separately.
+  graficos.py                 The maps, the animation, the diagrams and the charts.
+  archivos.py                 Example data, Excel template, reading of uploaded files and the
+                              downloadable report.
+  requirements.txt            Required libraries (streamlit, plotly, pandas, numpy, openpyxl).
+  .streamlit/config.toml      Colours and interface options (it sends no data anywhere).
+  ROUTA_data_template.xlsx    Empty template to hand to the company (with instructions).
+  ROUTA_example_data.xlsx     The fictitious example plant (12 stations, 28 routes).
+  INSTRUCTIONS.txt            This document.
+
+Everything the user sees (screens, messages, charts, Excel files) is in English. Inside the code,
+the internal names of functions, variables and DataFrame columns are in Spanish (for example
+"ruta", "circuito", "carga_kg"); the comments and documentation in the code are in English. The
+Excel template uses English headers (station, route, load_kg...) and the tool also still accepts
+the old Spanish headers (estacion, ruta, carga_kg...), so Excel files made with the earlier
+Spanish version keep working.
+
+The app sends no data to any server and needs no internet to work: everything is calculated on
+your computer. (Only installing the libraries, "pip install", needs internet, once.)
+
+
+================================================================================================
+3. INSTALLATION AND RUNNING
+================================================================================================
+
+Requirements: Python 3.10 or higher. (Tested with Python 3.13, Streamlit 1.67, Plotly 7.2,
+pandas 3.0, numpy 2.5 and openpyxl 3.1.)
+
+--- 3.1 Mac (Terminal or VS Code terminal) -----------------------------------------------------
+
+  On Mac the "pip" command often does not exist; use "python3 -m pip" and, better still, a
+  virtual environment (so it does not get mixed up with other things on your computer). Once:
+
+      cd path/to/routa_herramienta
+      python3 -m venv .venv
+      source .venv/bin/activate
+      pip install -r requirements.txt
+
+  (With the environment active, "pip" exists. You will see "(.venv)" at the start of the line.)
+
+  Every time you want to open the tool:
+
+      cd path/to/routa_herramienta
+      source .venv/bin/activate
+      streamlit run app.py
+
+  It opens by itself in the browser at http://localhost:8501 . To close it: Ctrl + C in the terminal.
+
+  IMPORTANT: if you had the "routa_demo" folder (the first version), this folder is new and needs
+  its own installation: the new tool also uses the "openpyxl" library (to read and generate Excel)
+  and "pip install -r requirements.txt" installs it.
+
+--- 3.2 Windows --------------------------------------------------------------------------------
+
+      cd path\to\routa_herramienta
+      python -m venv .venv
+      .venv\Scripts\activate
+      pip install -r requirements.txt
+      streamlit run app.py
+
+  If PowerShell shows the error "running scripts is disabled on this system" when activating
+  (.venv\Scripts\Activate.ps1 cannot be loaded), there are three ways around it. Any ONE of them works:
+
+    A) Do not activate the environment; call the environment's Python directly (no permissions needed):
+
+           python -m venv .venv
+           .venv\Scripts\python.exe -m pip install -r requirements.txt
+           .venv\Scripts\python.exe -m streamlit run app.py
+
+       (Use the same last line every time you want to open the tool.)
+
+    B) Use "Command Prompt" (CMD) instead of PowerShell. There, ".venv\Scripts\activate" works
+       and then you can use "pip" and "streamlit run app.py" normally.
+
+    C) Allow scripts for your user, once, in PowerShell (it does not need administrator rights):
+
+           Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+
+       Answer "Y" and repeat ".venv\Scripts\activate".
+
+  If "python" is not recognised, try "py -m venv .venv" (the Windows Python launcher), and in the
+  steps above replace "python" with "py". When installing Python, tick "Add python.exe to PATH".
+
+--- 3.3 Visual Studio Code ---------------------------------------------------------------------
+
+  1. File > Open Folder... and choose "routa_herramienta".
+  2. Terminal > New Terminal.
+  3. Follow the steps in 3.1 (Mac) or 3.2 (Windows) inside that terminal.
+  4. If VS Code asks for the Python interpreter, choose the one inside ".venv".
+  You can read the .py files in VS Code to see how it works (modelos.py is the main one and its
+  comments are in English).
+
+--- 3.4 Before the presentation ----------------------------------------------------------------
+
+  - Install and run it once on the computer you will present with (installation needs internet;
+    afterwards it works without it).
+  - Leave the terminal open and the browser tab ready on "Step 0".
+  - Put the browser in full screen (F11 / Ctrl+Cmd+F) and the zoom at 100 % or 110 %.
+  - Have "ROUTA_example_data.xlsx" at hand to show how a file is uploaded.
+
+
+================================================================================================
+4. HOW TO USE IT, SCREEN BY SCREEN
+================================================================================================
+
+The interface has a LEFT PANEL (plant assumptions) and SIX TABS across the top. Each tab starts
+with a blue box with three columns: "What does it do?", "What question does it answer?" and "How to
+read it". It is designed so that anyone can understand the screen without a prior explanation.
+Under the title there are four cards with the 4 steps (0 Load your data, 1 Consolidate routes,
+2 Simulate the robots, 3 Calculate the savings).
+
+--- Step 0 · Your data ---------------------------------------------------------------------------
+  This is where the company loads its information.
+  1. Choose "📦 Example data (fictitious plant)" or "📤 Upload my company's data".
+  2. If you are going to upload data: download the "⬇️ Empty template (.xlsx)", fill it in (section 5)
+     and drag it into the upload box. Two CSV files are also accepted (one with stations and one
+     with routes).
+  3. Read the box "What data does ROUTA ask for? (according to the paper, section 4.3)".
+  4. Review the tables: they can be EDITED on screen (change a load, a frequency, mark a route as
+     "Automatable?: No") and the whole analysis updates. "↺ Restore the original data" undoes the edits.
+  5. Read the "Data quality check":
+        ✅  all good          ⚠️  warning (you can continue)          ❌  error (it must be fixed)
+     Examples of ❌: a route uses a station that does not exist, a load or frequency of zero or
+     text, repeated names. The message says exactly which row and which column to fix.
+  6. Below, "Summary of what was loaded": stations, routes, trips per shift, how many routes could
+     be robot-run and the measured transport work (hours per year). The analysis warnings ⚠️ also
+     appear (for example, a route heavier than the robot's capacity) together with the plant floor
+     plan and the current routes (blue = automatable, orange = needs a person).
+  7. At the top are the buttons to download the empty template and the example data.
+
+--- Left panel · Plant assumptions ----------------------------------------------------------------
+  These are plant data that are not in the routes Excel file. All have a reasonable starting value
+  and a help icon (?) that explains what they mean.
+     Plant shifts:           shifts per day (3), hours per shift (8), operating days per year (250)
+                             -> the "shift pattern", data requested by the paper (section 4.3).
+     Robot and travel:       load capacity per trip (1,000 kg), average travel speed (1.0 m/s),
+                             battery autonomy (8 h), full charge time (1.2 h), robot availability
+                             (90 %), aisle congestion (15 %).
+     Consolidation rules:    maximum frequency difference between routes (1.5×), maximum routes per
+                             circuit (3), maximum use of the delivery window (70 %).
+     Service target:         on-time delivery target (95 %) and human intervention probability per
+                             order (2 %).
+  Move any control and you will see the results change in ALL the tabs.
+
+--- Module 1 · Consolidation -----------------------------------------------------------------------
+  What to look at, in order:
+   - Four figures at the top: routes -> circuits (28 -> 12), trips per shift (415 -> 178), transport
+     hours per year (51,340 -> 41,129, i.e. -19.9 %) and hours freed (10,210).
+   - Two maps: LEFT = today (each route is an arrow; parallel lines are different routes that use
+     the same aisle). RIGHT = proposal (each colour is a circuit that ONE vehicle runs in a single
+     trip; grey dotted lines are routes that stay on their own).
+   - "Proposed circuits" table: which routes are combined, the path, trips per shift, minutes per
+     trip, % capacity use, % window use, hours per year before and after.
+   - "Look inside a circuit": choose a circuit and you will see its steps in order (pick up,
+     deliver, return), the minutes per shift separately vs. together, the metres per trip and its map.
+   - Chart of hours before vs. after.
+   - Expander "All route pairs evaluated and why they were accepted or rejected": shows every pair
+     with ✅/❌ and the reason ("Capacity: their loads do not fit together", "Frequencies too
+     different (16 vs 8 trips/shift)", "Does not meet the delivery window", "One is automatable and
+     the other is not"...). The radio buttons filter: All / Only combinable / Only rejected.
+   - Expander "How this was calculated (with the numbers from your data)": the step-by-step explanation.
+
+--- Module 2 · Simulator ---------------------------------------------------------------------------
+  What to look at, in order:
+   - Section "A · How many robots do I need?": three cards: 1) FORMULA estimate (5 robots, 4.82
+     theoretical), 2) VALIDATED by simulation (5 robots) and 3) "Consolidating first saves 1 robot"
+     (6 without consolidating -> 5 consolidating). Below, a chart: bars = % of on-time deliveries
+     (average of 8 simulated shifts), red diamonds = the WORST of those shifts, orange line = how
+     busy the robots are.
+   - Section "B · Watch a full shift". Controls: routes served by the robots (Consolidated (ROUTA
+     proposal) or Original (not consolidated)), number of robots (starts at the recommended one; try
+     one fewer to see what breaks), animation speed (Normal / Slow / Fast) and "Simulated shift
+     (seed)" -> changing the seed generates another shift with different orders. A checkbox shows or
+     hides the circuit paths in the background.
+   - Animation: ▶ Play. Each diamond is a robot and the number is its battery %. The colour says what
+     it is doing: blue = delivering (loaded); dark grey = heading to pick up or returning (empty);
+     orange = loading / unloading material; green = charging battery; light grey = waiting for
+     orders; red = human intervention; brown = out of service (failure / maintenance). The orange
+     circles are orders waiting (red = outside the window). The clock and the counters advance
+     during the shift.
+   - Six shift indicators: on-time deliveries, robot utilisation, availability, human interventions,
+     max. wait of an order, battery charges. These are the indicators the paper proposes to measure
+     in the pilot (section 4.4).
+   - Expander "Timeline of each robot during the shift": a bar diagram (Gantt) of what each robot did.
+   - Expander "How this was calculated (with the numbers from your data)".
+
+--- Module 3 · Savings -----------------------------------------------------------------------------
+  What to look at, in order:
+   - "Economic assumptions": by default they are those of the paper's hypothetical scenario
+     (Figure 2). All of them can be changed: positions today, annual cost per position, % of the freed
+     hours that really reduces payroll, % of the automated work still done by a person, robots, price,
+     commissioning, software + maintenance, other costs, subscription, horizon, one-off cost of
+     implementing the consolidation. There is also a checkbox to type the positions by hand.
+   - Chain of positions: 30 today -> 24 after consolidation -> 15 after automation.
+   - Four scenario cards with their annual cost: Manual (today), Consolidation only, Consolidation +
+     subscription, Consolidation + purchase. The cheapest over N years carries a 🏆 label.
+   - Charts of annual cost and cumulative cost (where the purchase line crosses the "consolidation
+     only" line is the payback point).
+   - Indicators: purchase investment, annual saving from purchasing, years to pay it back,
+     subscription vs. consolidation and the subscription break-even.
+   - Sensitivity: chart "What if the cost per position changes? (purchase payback)" and the table of
+     cost per delivery for each scenario.
+   - Expander "How this was calculated, step by step (with your numbers)".
+
+--- Summary ----------------------------------------------------------------------------------------
+  One screen to present: three key figures (one per module), a concluding sentence generated with
+  the loaded numbers, the pilot indicator dashboard (paper, section 4.4) and the button
+  "⬇️ Download the full report (Excel)" (file ROUTA_report.xlsx) with the sheets Summary, Circuits,
+  Routes, Scenarios and Assumptions.
+
+--- Guide ------------------------------------------------------------------------------------------
+  A 5-step summary, the table "idea from the paper -> where it shows in the tool" and the limits.
+
+
+================================================================================================
+5. WHAT DATA THE COMPANY MUST PROVIDE (AND WHERE IT COMES FROM IN THE PAPER)
+================================================================================================
+
+The paper, section 4.3 ("Data and safety"), says that before installation the customer must
+provide: "floor plans, pickup and delivery points, payload weights, trip frequencies, shift patterns,
+delivery windows and timestamps". Each item has its place in the tool:
+
+ +------------------------+--------------------------+-----------------------------------------+
+ | Data the paper asks for| Where it is captured     | What it is used for                      |
+ +------------------------+--------------------------+-----------------------------------------+
+ | Floor plan             | STATIONS sheet:          | Distances between points (and the map).  |
+ |                        | x_m, y_m (metres)        |                                          |
+ | Pickup and delivery    | ROUTES sheet: origin,    | What moves from where to where; makes it |
+ | points                 | destination              | possible to find combinable routes.      |
+ | Payload weights        | ROUTES sheet: load_kg    | Robot capacity rule.                     |
+ | Trip frequency         | ROUTES sheet:            | Number of cycles -> work hours.          |
+ |                        | trips_per_shift          |                                          |
+ | Shift pattern          | Left panel               | Shifts, hours and days -> hours per year.|
+ | Delivery windows       | ROUTES sheet: window_min | On-time delivery rule and KPI.           |
+ | Timestamps             | ROUTES sheet:            | Loading/unloading and waiting time ->    |
+ |                        | load_unload_min,         | measured cycle time, not assumed.        |
+ |                        | wait_min                 |                                          |
+ +------------------------+--------------------------+-----------------------------------------+
+
+Columns that we added (they are not literally in the paper, but they are needed):
+  - automatable (Yes/No): the company marks which routes need a person (forklifts, visual
+    inspection, decisions). The paper says staff keep handling "problems and work that needs a
+    person".
+  - station type and description: optional. If a station has the type "charging", that is where the
+    battery charging station is placed; if there is none, the tool uses the most used station as
+    the starting point.
+
+--- "STATIONS" SHEET (one row per point where material is picked up or delivered) ---------------
+
+   station    Unique name of the point.   E.g.: "Supermarket", "Line 1"
+   x_m, y_m   Position in metres from the bottom-left corner of the plan (0,0).
+   type       (optional) warehouse, line, containers, shipping, quality, charging...
+
+   How to obtain x_m, y_m: with the plant's floor plan (or CAD) and its scale; measure the position
+   of the point where the material is loaded/unloaded. Centimetre precision is not needed: ±2 to
+   5 m is enough for the analysis.
+
+--- "ROUTES" SHEET (one row per transport route that people currently do) ----------------------
+
+   route                 Unique identifier.                          E.g.: R01
+   origin, destination   EXACT names from the Stations sheet.
+   load_kg               Typical weight per trip (kg).
+   trips_per_shift       How many times the route is done in one shift.
+   window_min            Maximum minutes between the material being requested and arriving.
+   load_unload_min       Total minutes of loading + unloading in one trip (measured average).
+   wait_min              Minutes of waiting per trip (measured average).
+   automatable           Yes / No.
+   description           (optional) free comment.
+
+   How to measure the times: time them or take timestamps over several shifts, and enter the
+   AVERAGE per trip. Separate "load+unload" from "wait" because waiting is the part that
+   consolidation and the robot can eliminate or reduce.
+
+--- What is NOT requested -----------------------------------------------------------------------
+
+   Operator names or any personal data. The paper (section 4.3) asks to limit collection to what is
+   necessary and to protect data by design (GDPR, Arts. 5 and 25). That is why the tool works only
+   with ROUTE data. Data ownership, access permissions, backups and retention are agreed with the
+   customer (the paper also says so).
+
+--- How the tool reacts to errors ---------------------------------------------------------------
+
+   Column names are recognised with variants (for example "weight", "payload" or "load_kg" are the
+   same; "trips", "frequency" or "trips_per_shift" too), in English or Spanish, regardless of
+   capitals or accents. Sheets are recognised by their name starting with "Station" or "Route"
+   (or the Spanish "Estacion" / "Ruta"). If a mandatory column is missing, or a route uses a
+   station that does not exist, or there are zeros or text in numeric columns, a ❌ appears with the
+   row and the column. If "automatable" is missing, "Yes" is assumed and a ⚠️ warns about it.
+
+--- How a company arrives and uses the tool (6-step summary) ------------------------------------
+
+   1. Logistics/engineering gathers the plan, routes, loads and frequencies; quality/production
+      gives the windows; loading, unloading and waiting are timed.
+   2. The template is filled in (Stations and Routes sheets) and the example rows are deleted.
+   3. The file is uploaded in Step 0.
+   4. The ❌ are fixed and the ⚠️ are reviewed.
+   5. The plant assumptions (left panel) and the cost assumptions (Module 3) are adjusted.
+   6. Modules 1 to 3 and the Summary are read, and the report is downloaded.
+
+
+================================================================================================
+6. HOW IT WORKS INSIDE (WITH THE FORMULAS AND THE REAL NUMBERS OF THE EXAMPLE)
+================================================================================================
+
+All the numbers in this section are the ones the tool shows with its initial values and the
+example data. If you change an assumption, the numbers change.
+
+------------------------------------------------------------------------------------------------
+6.1  COMMON BASE: DISTANCES, CYCLE TIME AND WORK HOURS
+------------------------------------------------------------------------------------------------
+
+Paper (section 3): "Workload is calculated by multiplying the transport cycle time by the number
+of cycles required."
+
+  Distance between two stations (m)  =  |x1 - x2| + |y1 - y2|
+      ("Manhattan" distance: vehicles travel along aisles, not diagonally. The path is drawn as an
+       L: first horizontal and then vertical.)
+
+  Travel time (min)  =  metres / (speed in m/s × 60)
+
+  Service at each stop (min)  =  (load_unload_min + wait_min) / 2
+      (half of the measured time is spent picking up and the other half delivering)
+
+  Cycle time (min)  =  travel time + service at all the stops
+
+  Work hours per year  =  cycle time × trips_per_shift × shifts × days / 60
+
+Example with route R01 (Supermarket -> Line 1, round trip):
+  Supermarket (45, 60) and Line 1 (100, 105)   ->  |55| + |45| = 100 m per leg, 200 m round trip
+  Travel   = 200 / 60 = 3.33 min
+  Service  = 2 stops × (3 + 1) / 2 = 4.00 min
+  Cycle    = 7.33 min
+  Hours/year = 7.33 × 19 trips × 3 shifts × 250 days / 60 = 1,742 h
+
+Adding up the 28 routes: 51,340 hours per year of transport work today.
+(Paper reference: 30 positions × 1,800 h = 54,000 paid hours; 51,340 / 54,000 = 95 % staff
+utilisation, a realistic value; that is why the example data was calibrated this way.)
+
+------------------------------------------------------------------------------------------------
+6.2  MODULE 1 - ROUTE CONSOLIDATION (HOW IT WAS OPTIMISED)
+------------------------------------------------------------------------------------------------
+
+What the paper says (section 2): compatible routes must keep "delivery frequencies, load capacity,
+shifts and material-flow requirements", and transport, loading, unloading and waiting must be
+timed: "overlap alone does not justify cutting a position or buying a robot". And (section 3):
+Python is used to find overlapping routes and calculate workloads.
+
+The method we use (our choice; the paper does not fix an algorithm) is a "savings" method, inspired
+by Clarke & Wright (1964), the classic vehicle-routing method:
+
+  1. Every route starts on its own, as its own circuit: go to pick up, go to deliver and return to
+     the starting point.
+  2. Take two circuits (A and B). Try ALL the possible orders of their stops (pickup = P, delivery
+     = D, always P before D of the same route) and keep the shortest path that meets the rules.
+  3. Saving from joining A and B (minutes per shift):
+        saving = cycle_A × f_A  +  cycle_B × f_B  -  cycle_AB × max(f_A, f_B)
+     where f = trips per shift. The joined circuit is run max(f_A, f_B) times per shift: it must
+     cover the most frequent route; the less frequent one gets more trips than it needed (that is
+     why the frequencies are required to be similar).
+  4. Join the two with the HIGHEST saving and repeat from step 2.
+  5. Stop when no join saves more than 0.5 minutes per shift.
+
+The 4 rules a join must meet (shown on screen and changed in the left panel):
+
+  ① CAPACITY    The load on board, added up at every moment of the path, does not exceed 1,000 kg.
+  ② FREQUENCY   The ratio between the larger and the smaller frequency does not exceed 1.5.
+  ③ WINDOW      Every delivery arrives within 70 % of its window (to leave a cushion).
+  ④ SAME TYPE   Robot-ready routes are not mixed with routes that need a person.
+  (Also: maximum 3 routes per circuit.)
+
+Example: circuit C01 = R01 + R02 + R03 (all three leave the Supermarket for Lines 1, 2 and 3):
+  Path: pick up R01, R02 and R03 at the Supermarket -> Line 1 -> Line 2 -> Line 3 -> return.
+  Metres per trip: 360 m. Travel = 6.0 min. Service = 6 stops × 2.0 = 12.0 min. Cycle = 18.0 min.
+  ① Maximum load on board = 220 + 240 + 260 = 720 kg  (72 % of 1,000 kg)       ✅
+  ② All three have 19 trips per shift: ratio 1.0                                ✅
+  ③ The slowest delivery (R03) arrives at 15.0 min; its window is 45 min = 33 % (< 70 %)  ✅
+  ④ All three are automatable                                                   ✅
+  Before: 7.33 + 8.67 + 10.00 = 26.0 min per trip × 19 = 494 min per shift = 6,175 h per year
+  After:  18.0 min × 19 = 342 min per shift = 4,275 h per year.   Saving: 1,900 h (-31 %).
+
+Result with the example data (28 routes -> 12 circuits):
+
+   Circuit  Routes             Run by    Trips/shift  Min/trip  Hours/year before -> after
+   C01      R01+R02+R03        Robot     19           18.0      6,175 -> 4,275   (-31 %)
+   C02      R04+R05+R06        Robot     19           18.0      6,175 -> 4,275   (-31 %)
+   C03      R07+R08+R10        Robot      9           25.3      3,694 -> 2,850   (-23 %)
+   C04      R13+R16+R17        Robot     13           17.7      4,360 -> 2,871   (-34 %)
+   C05      R14+R15            Robot     13           10.7      2,113 -> 1,733   (-18 %)
+   C06      R18+R19+R20        Robot     13           22.7      4,715 -> 3,683   (-22 %)
+   C07      R09+R11            Person    16           28.7      6,600 -> 5,733   (-13 %)
+   C08      R12                Person    16           17.2      3,433 -> 3,433   (0 %)
+   C09      R21+R24            Person    20           16.5      4,500 -> 4,125   (-8 %)
+   C10      R22+R23            Person    20           16.8      5,083 -> 4,208   (-17 %)
+   C11      R25+R26+R27        Person    12           21.2      3,725 -> 3,175   (-15 %)
+   C12      R28                Person     8            7.7        767 ->   767   (0 %)
+
+   TOTAL: 51,340 h -> 41,129 h  (-10,210 h = -19.9 %);  trips per shift 415 -> 178.
+   Of the 41,129 h: 19,688 h belong to robot-ready circuits (C01-C06) and 21,442 h to circuits
+   that need a person (C07-C12).
+
+   What stayed alone and why (the "pairs" expander gives the reason for every combination):
+     R12 weighs 1,250 kg (more than the 1,000 kg capacity): the tool warns "it stays as an
+     individual manual route". R28 makes 8 trips per shift and all its possible partners fail some
+     rule: some are robot routes (they are not mixed with person routes), with others the
+     frequency is too different (16 vs. 8 trips), or combined they do not save time.
+
+   What happens if you change the rules (can be tried live):
+     capacity 600 kg        -> 17 circuits, saving 11.6 % (fewer routes fit together)
+     window use 30 %        -> 15 circuits, saving 15.3 %
+     maximum 2 routes       -> 16 circuits, saving 15.5 %
+
+Important (methodological honesty): the method is a HEURISTIC. For a circuit of up to 3 routes, the
+best stop order is calculated by trying all the options, but the decision of WHICH routes to group
+is greedy (it always takes the best join at the moment), so the global optimum is not guaranteed.
+It is a standard, transparent and explainable way of solving the problem.
+
+------------------------------------------------------------------------------------------------
+6.3  MODULE 2 - ROBOT FLEET AND SIMULATOR
+------------------------------------------------------------------------------------------------
+
+What the paper says (section 3): "fleet size also takes charging time, congestion and delivery
+windows into account". And (section 4.3): "the first version should use clear task-assignment and
+charging rules; predictive features would be tested only when there is enough solid data". That is
+why the simulator uses simple, explainable rules (no machine learning).
+
+PART A - Fleet by FORMULA (a quick engineering calculation)
+
+   Calendar hours of one robot per year  =  shifts × hours per shift × days
+                                          =  3 × 8 × 250 = 6,000 h
+   % of time charging  =  T_charge / (T_autonomy + T_charge)  =  1.2 / (8 + 1.2)  =  13.0 %
+        (energy balance: what it spends working = what it recharges while charging)
+   Effective hours of one robot  =  calendar hours × availability × (1 - % charging) / (1 + congestion)
+                                 =  6,000 × 0.90 × (1 - 0.130) / 1.15  =  4,083 h
+   Robots = automatable work hours / effective hours of one robot, rounded up
+          =  19,688 / 4,083  =  4.82  ->  5 robots
+
+   (Without consolidating, the robot-ready routes add up to 27,231 h: 27,231 / 4,083 = 6.67 ->
+   7 robots.)
+
+   Limit of the formula: it assumes work spread evenly over the shift. It does not see order
+   peaks, queues or the moment the robots charge. That is why it is complemented with the
+   simulation.
+
+PART B - Simulation of one shift (8 h = 480 min)
+
+   Rules (all simple and visible in the code, modelos.py):
+   1. ORDERS. Each circuit is requested as many times per shift as its frequency, spread across
+      the shift with a little random variation (with a "seed", so the shift can be repeated exactly).
+      With the example data: 86 orders and 245 deliveries per shift.
+   2. ASSIGNMENT. Each order is assigned to the robot that would finish it first.
+   3. BATTERY. It uses 100 % / (autonomy × 60) per minute of work and recharges 100 % / (charge
+      time × 60) per minute of charging. Before accepting an order the robot checks whether it has
+      enough to go, run the circuit and return to the charging station WITHOUT touching a 20 %
+      reserve. If not, it goes to charge (to at least 90 %). If it is idle, below 60 % and there is
+      time, it takes the chance to charge ("opportunistic charging").
+   4. CONGESTION. Each trip takes between 1 and (1 + congestion) times the ideal time (15 % by
+      default), at random.
+   5. FAILURES AND MAINTENANCE. Each robot goes out of service twice per shift, for a total of
+      (1 - availability) × the shift (10 % by default) and handles what is pending when it returns.
+   6. HUMAN INTERVENTIONS. With a 2 % probability per order, a stop is extended by 4 to 10 minutes
+      (someone has to solve a problem).
+   7. ON TIME. A delivery is on time if it arrives before (order time + delivery window).
+
+   Indicators: on-time deliveries, robot utilisation, availability, interventions, maximum wait,
+   battery charges (they are those of section 4.4 of the paper).
+
+PART C - RECOMMENDED fleet = the smallest one that meets the target in ALL the simulated shifts
+
+   8 different shifts are simulated (seeds 0 to 7) for each fleet size, and the smallest number of
+   robots whose WORST shift meets the target (95 % on-time deliveries) is chosen. With the example
+   data (consolidated circuits):
+
+        Robots   On-time deliveries (average)   On-time deliveries (worst shift)   Mean utilisation
+          3              27.1 %                        23.7 %                          84 %
+          4              97.0 %                        93.5 %   <- misses the 95 %    85 %
+          5             100.0 %                       100.0 %   <- RECOMMENDED         69 %
+          6             100.0 %                       100.0 %                          56 %
+
+   With 4 robots the average (97 %) passes the target, but 2 of the 8 simulated shifts do not
+   (93.9 % and 93.5 %). A customer cannot promise 95 % "on average": it is promised in every shift.
+   That is why 5 are recommended. It matches the formula (5) and the paper ("five robots should
+   work, to be verified in the pilot; it is not a one-robot-per-worker rule").
+
+   WITHOUT consolidating (original routes): the formula asks for 7 and the simulation recommends 6
+   (with 5 robots only 46 % of deliveries are on time). Consolidation saves ~1 to 2 robots.
+
+   Reference shift (seed 0, 5 robots): 86 orders, 245 deliveries, 100 % on time, maximum wait
+   11 min, utilisation 68 %, availability 90 %, 7 battery charges, 0 interventions.
+
+------------------------------------------------------------------------------------------------
+6.4  MODULE 3 - SAVINGS: HOW THE GAINS WERE CALCULATED
+------------------------------------------------------------------------------------------------
+
+What the paper says (section 3, Figure 2): hypothetical scenario with 30 full-time-equivalent paid
+positions, falling to 24 after consolidation and to 15 after automation; 1,800 hours per position
+per year (human work falls from 54,000 to 27,000 h); €20,000 per year per position; five robots
+for €300,000 plus €15,000 of commissioning; €54,000 per year of software and maintenance; €5,000
+of other costs; full-service subscription of €180,000 per year. Paper results: current labour cost
+€600,000, consolidation only €480,000, purchase €359,000 per year (additional saving of €121,000;
+payback of €315,000 in 2.6 years), subscription €485,000 per year (€5,000 more than consolidation
+only; break-even at ≈ €20,556 per avoided position). Undiscounted figures, without taxes,
+financing, residual value or replacement costs.
+
+The tool reproduces that scenario with the example data AND generalises it: instead of taking
+"30 -> 24 -> 15" as given, it CALCULATES it with your company's measured hours.
+
+STEP 1 - Positions (how many people are needed at each stage)
+
+   Reduction from consolidating  =  1 - consolidated hours / hours today  =  1 - 41,129 / 51,340  =  19.9 %
+   Positions after consolidation =  30 × (1 - conversion × 19.9 %)  =  30 × 0.801  =  24.03  ->  24
+        (conversion = % of the freed hours that really reduces payroll; 100 % by default.
+         The paper warns that "moving staff alone does not cut payroll".)
+
+   Hours people still do after automation
+        =  hours of person circuits  +  residual × hours of robot circuits
+        =  21,442  +  20 % × 19,688  =  25,379 h   (61.7 % of the 41,129 h)
+        (residual = share of the automated work that still needs a person: supervising, solving
+         incidents, loading/unloading at some points. OUR ASSUMPTION, 20 % by default, calibrated
+         to arrive at 15 as in the paper.)
+   Positions after automation  =  24 × 61.7 %  =  14.8  ->  15
+
+   The resulting chain, 30 -> 24 -> 15, matches the paper, but here it comes out of the measured hours.
+
+STEP 2 - Annual cost of each scenario (€20,000 per position)
+
+   Manual (today)                  30 × 20,000                                          = €600,000
+   Consolidation only              24 × 20,000                                          = €480,000
+   Consolidation + PURCHASE        15 × 20,000 + 5 robots × 10,800 (software+maint.) + 5,000  = €359,000
+   Consolidation + SUBSCRIPTION    15 × 20,000 + 5 robots × 36,000 (subscription)    + 5,000  = €485,000
+        (10,800 = 54,000 / 5 and 36,000 = 180,000 / 5, the paper's values per robot)
+
+STEP 3 - Purchase investment   =  5 × 60,000 + 15,000  =  €315,000
+
+STEP 4 - Saving and payback (the robots are compared against "consolidation only", as in the paper)
+
+   Annual saving from purchasing  =  480,000 - 359,000  =  €121,000
+   Payback                        =  315,000 / 121,000  =  2.6 years   (undiscounted, as in the paper)
+   Subscription vs. consolidation =  480,000 - 485,000  =  -€5,000 per year (it costs €5,000 more)
+   Subscription break-even        =  (5 × 36,000 + 5,000) / (24 - 15)  =  185,000 / 9  =  €20,556 per position
+        (the subscription only pays off if each avoided position costs more than €20,556 per year)
+
+STEP 5 - Cumulative cost over 5 years (initial investment + annual cost × years, undiscounted)
+
+   Manual                        €3,000,000
+   Consolidation only            €2,400,000
+   Consolidation + subscription  €2,425,000
+   Consolidation + purchase      €2,110,000   <- the cheapest   (€890,000 less than carrying on as today)
+
+STEP 6 - Cost per delivery  =  annual cost / deliveries per year  (415 trips per shift × 750 shifts
+         = 311,250 deliveries per year)
+   Manual €1.93  |  Consolidation only €1.54  |  Subscription €1.56  |  Purchase €1.15
+
+STEP 7 - Sensitivity to the cost per position (the module's chart)
+   €15,000 per position -> the purchase pays back in 4.1 years
+   €20,000 per position -> 2.6 years
+   €25,000 per position -> 1.9 years
+   (They are the same values as the paper: 4.1, 2.6 and 1.9.)
+
+Sensitivity to the "residual" assumption (the most important one that is OURS):
+   residual 0 %   -> 13 positions, saving from purchasing €161,000, pays back in 2.0 years
+   residual 10 %  -> 14 positions, €141,000, 2.2 years
+   residual 20 %  -> 15 positions, €121,000, 2.6 years   (default value)
+   residual 30 %  -> 16 positions, €101,000, 3.1 years
+   residual 40 %  -> 17 positions,  €81,000, 3.9 years
+   Conclusion: even with 40 % residual work the project pays back in under 4 years.
+
+Careful with "conversion": if you lower it, the "saving from purchasing" figures go up because they
+are compared against a consolidation that saved less. For the TOTAL saving always look at "Manual
+(today)" against "Consolidation + purchase" (with the default values: €600,000 - €359,000 =
+€241,000 per year).
+
+
+================================================================================================
+7. WHAT COMES FROM THE PAPER, WHAT IS OUR ASSUMPTION AND WHAT IS CALCULATED
+================================================================================================
+
+ FROM THE PAPER (used as they are, and can be changed in the tool)
+   - 28 internal routes as the example case (Bosch Aguascalientes is only the case study).
+   - 30 positions today; 24 after consolidation; 15 after automation (the tool reproduces them).
+   - 1,800 h per position; €20,000 per position per year.
+   - 5 robots = €300,000 (€60,000 each) + €15,000 of commissioning.
+   - Software + maintenance €54,000 per year (€10,800 per robot); other costs €5,000 per year.
+   - Full-service subscription €180,000 per year (€36,000 per robot).
+   - Scenarios compared: manual, consolidation, consolidation + subscription, consolidation + purchase.
+   - Data the customer must provide (section 4.3) and pilot indicators (section 4.4).
+   - Safety references: ISO 3691-4:2023 and NOM-006-STPS-2023 (not validated here).
+   - First version with clear (non-predictive) rules to assign tasks and charging.
+
+ OUR ASSUMPTIONS (reasonable, they do not come from the paper; all can be changed)
+   - 3 shifts × 8 h × 250 days; capacity 1,000 kg; speed 1.0 m/s; autonomy 8 h; charge 1.2 h;
+     availability 90 %; congestion 15 %; battery reserve 20 %; 2 % intervention.
+   - Consolidation rules: frequency ≤ 1.5×, maximum 3 routes, window ≤ 70 %.
+   - "Residual" of 20 % and "conversion" of 100 %.
+   - Service target of 95 % on-time deliveries.
+   - Manhattan distance and service split half and half between pickup and delivery.
+   - The Clarke & Wright (1964) savings method as the consolidation algorithm.
+   - The example data (stations, loads, frequencies, times) are fictitious.
+
+ CALCULATED WITH THE COMPANY'S DATA
+   - Distances, cycle times and work hours per route and per circuit.
+   - Circuits and hours saved by consolidating.
+   - Fleet by formula and by simulation; KPIs of the simulated shift.
+   - Positions after consolidation and after automation; costs, investment, payback, subscription
+     break-even, cost per delivery and sensitivities.
+
+
+================================================================================================
+8. WHAT WE BASED IT ON
+================================================================================================
+
+   Paper, section 2 (Problem)           Compatible routes must respect frequency, capacity, shifts and
+                                        material flow; transport, loading, unloading and waiting must
+                                        be timed.                          -> Module 1 and its 4 rules
+   Paper, section 3 (Objective)         Workload = cycle × number of cycles; the fleet considers load,
+                                        congestion and windows.            -> Modules 1 and 2
+   Paper, Figure 2 (hypothetical        30 -> 24 -> 15 positions, 5 robots, purchase vs. subscription.
+   scenario)                                                               -> Module 3
+   Paper, section 4.3 (Data and safety) Data the customer provides, GDPR, ISO 3691-4, NOM-006.
+                                                                           -> Step 0
+   Paper, section 4.4 (Pilot)           Indicators to compare with the baseline. -> Summary
+   Clarke & Wright (1964)               "Savings" method to join routes (classic vehicle-routing idea).
+                                        It is NOT in the paper; it is our choice.
+   Battery energy balance               Formula for the % of time charging (basic engineering).
+
+How the method would be cited: Clarke, G. and Wright, J. W. (1964). Scheduling of vehicles from a
+central depot to a number of delivery points. Operations Research, 12(4), 568-581.
+
+
+================================================================================================
+9. LIMITS OF THE PROTOTYPE (WHAT IT DOES NOT PROVE)
+================================================================================================
+
+To say it clearly in the presentation (the paper says the same: "a conditional opportunity, not
+proven savings"):
+
+   1. The data is fictitious. The results prove that the METHOD works, not that Bosch or any
+      customer saves those figures.
+   2. It is not real fleet-management software. It simulates simple rules; it does not control robots.
+   3. The plant is modelled with coordinates and straight L-shaped paths, without obstacles,
+      one-way aisles, lifts or conflicting crossings.
+   4. It does not simulate safety (ISO 3691-4, NOM-006-STPS-2023). "Safety events" are only
+      measured in the pilot.
+   5. Service times are averages; there is no variation by type of material or by operator.
+   6. The residual (20 %) and the failure times are assumptions; they must be measured in the
+      16-week pilot (paper, Figure 4).
+   7. Costs are undiscounted, without taxes, financing, residual value or robot replacement (same
+      as the paper). Consolidation has no implementation cost unless one is entered.
+   8. Consolidation is a heuristic (see 6.2); it does not guarantee the global optimum.
+   9. The simulation covers ONE 8 h shift with random variation; with 8 seeds variability is
+      covered, but not seasonality or changes in demand.
+  10. It uses no machine learning or prediction: it follows the paper's recommendation to start
+      with clear rules.
+
+
+================================================================================================
+10. LIVE DEMO SCRIPT (6 TO 7 MINUTES)
+================================================================================================
+
+Preparation: terminal open, app in the browser, full screen, example data loaded.
+Each block says WHAT TO DO on screen and WHAT TO SAY.
+
+--- 0:00-1:00  Context and Step 0 -----------------------------------------------------------------
+  Do:  show the "Step 0 · Your data" tab and the box "What data does ROUTA ask for?".
+  Say: "ROUTA asks a customer for seven things (paper, section 4.3): floor plan, pickup and delivery
+       points, weights, frequencies, shifts, windows and times. Here is the template. Today we use a
+       fictitious plant with 12 stations and 28 routes, calibrated to resemble the paper's scenario."
+       (Optional, 20 s: switch to "Upload my company's data" and upload ROUTA_example_data.xlsx;
+       "12 stations and 28 routes read successfully." appears with ✅.)
+  Do:  point at the ✅/⚠️/❌ and mention that no personal data is requested (GDPR).
+
+--- 1:00-2:45  Module 1: Consolidation -------------------------------------------------------------
+  Do:  open "Module 1 · Consolidation". Point at the two maps, the four figures and the table.
+  Say: "Today, 28 different routes run along the same aisles (left). ROUTA groups them into 12
+       circuits (right), always respecting capacity, frequency, window and type. Transport hours
+       fall from 51,340 to 41,129: 19.9 %, before buying a single robot."
+  Do:  choose circuit C01 in "Look inside a circuit" (three routes from the Supermarket to Lines 1,
+       2 and 3; 720 kg; the last one is delivered at 15 min out of 45 allowed).
+  Do:  open "All route pairs evaluated..." (filter "Only rejected") and show a ❌ with a clear
+       reason, for example R09 + R12 ("Capacity: their loads do not fit together") or R09 + R28
+       ("Frequencies too different (16 vs 8 trips/shift)"). The ⚠️ warning in Step 0 also works:
+       R12 weighs 1,250 kg and exceeds the robot's 1,000 kg.
+  Say: "We do not join anything that breaks a rule, and the tool explains why one is rejected."
+  Extra (15 s): lower the capacity to 600 kg in the left panel -> 17 circuits and 11.6 %.
+
+--- 2:45-4:30  Module 2: Simulator -----------------------------------------------------------------
+  Do:  open "Module 2 · Simulator". Point at the formula (4.82 -> 5) and the fleet chart.
+  Say: "With four robots the average of on-time deliveries is 97 %, but in two of the eight simulated
+       shifts it does not reach 95 %; with five it is met in all of them. We recommend five, the
+       same as the paper's scenario and the formula."
+  Do:  press ▶ Play (speed "Fast" if time is short). Point at the colours (moving, charging,
+       waiting, failure), the battery and the orange orders waiting.
+  Say: "Fleet management assigns each order to the robot that finishes first; the robots charge by
+       themselves with simple rules, as the paper asks for the first version."
+  Do:  switch to "Original (not consolidated)" and show that 6 robots are needed instead of 5.
+
+--- 4:30-6:00  Module 3: Savings -------------------------------------------------------------------
+  Do:  open "Module 3 · Savings". Point at the 30 -> 24 -> 15 chain and the four cards.
+  Say: "With €20,000 per position: manual €600,000; consolidate €480,000; consolidate and subscribe
+       €485,000; consolidate and buy €359,000. Buying costs €315,000 and pays back in 2.6 years;
+       the subscription only makes sense if a position costs more than €20,556 per year."
+  Do:  move "% of the automated work still done by a person" from 20 % to 40 % and see that the
+       payback goes to 3.9 years.
+  Say: "It is our assumption, which is why it can be moved; even so it pays back in under 4 years."
+  Do:  point at the sensitivity chart (€15,000 -> 4.1 years; €25,000 -> 1.9 years).
+
+--- 6:00-7:00  Summary and close -------------------------------------------------------------------
+  Do:  open "Summary". Read the conclusion aloud and point at the pilot indicator dashboard. Press
+       "Download the full report (Excel)".
+  Say: "This is a conditional opportunity, not proven savings: the data are assumptions and the next
+       step is the 16-week pilot with a real customer's data."
+
+Tips: if something is slow, change the animation speed to "Fast"; if you are asked "and what if X
+changes?", move the control in the left panel: everything is recalculated live.
+
+
+================================================================================================
+11. LIKELY QUESTIONS AND HOW TO ANSWER THEM
+================================================================================================
+
+Q1. Is the data real?
+A.  No. It is fictitious, calibrated to the paper's hypothetical scenario (28 routes, 30 -> 24 -> 15).
+    The tool is built so that a customer loads their own.
+
+Q2. How did you optimise the routes?
+A.  With a savings method (Clarke & Wright idea, 1964): every route starts on its own and the
+    combinations that save the most hours are joined in pairs, only if they meet capacity,
+    frequency, delivery window and type. For each group every possible stop order is tried.
+
+Q3. Is it the optimal solution?
+A.  The stop order inside a circuit is the best one (all are tried). The choice of which routes to
+    group is a greedy heuristic, which does not guarantee the global optimum but is explainable,
+    fast and adequate for a first proposal; in the pilot it is refined with real data.
+
+Q4. Why 5 robots and not one for each position that is eliminated?
+A.  Because the paper says it is not a one-to-one exchange rule. Robots are calculated from work
+    hours, battery charging, availability and congestion (4.82 -> 5), and verified by simulation:
+    with 4 the worst shift does not reach 95 %.
+
+Q5. Where does 30 -> 24 -> 15 come from?
+A.  The 30 is the starting figure (paper). The 24 comes from reducing positions by the same
+    proportion as the consolidated hours (-19.9 %). The 15 comes from the robot circuits
+    (19,688 h) no longer needing people, except for a 20 % residual (our assumption) -> 25,379 h
+    for people.
+
+Q6. Where does the 20 % residual come from?
+A.  It is our assumption, based on the paper saying staff keep handling problems and work that
+    needs a person. It can be moved: with 0 % it is 13 positions and 2.0 years; with 40 % it is
+    17 positions and 3.9 years. It must be measured in the pilot.
+
+Q7. Why compare the robots against "consolidation only" and not against today's cost?
+A.  Because that is how the paper frames it: consolidation is evaluated separately. That shows how
+    much ADDITIONAL value the robots bring (€121,000 per year). The total saving against today is
+    €241,000 per year.
+
+Q8. Why does the subscription look worse?
+A.  With the paper's assumptions the subscription (€180,000) costs €5,000 more per year than
+    consolidation only. It only makes sense if a position costs more than €20,556 or if avoiding an
+    initial investment is valued. According to the paper, large plants would tend to buy and SMEs
+    to subscribe.
+
+Q9. Does it use artificial intelligence?
+A.  It uses optimisation (savings) and rule-based simulation, without machine learning. The paper
+    recommends starting with clear assignment and charging rules and leaving predictive methods
+    for when there is enough solid data.
+
+Q10. What about the safety of people?
+A.   It is not simulated. The paper cites ISO 3691-4:2023 and NOM-006-STPS-2023; "safety events" are
+     measured in the pilot and scaling up depends on meeting the safety targets.
+
+Q11. What is missing to use it in a real plant?
+A.   Real measured data; a plan with obstacles and one-way aisles; integration with the fleet
+     management software; safety validation; and a 16-week pilot with 1 or 2 repetitive flows
+     (paper, section 4.4).
+
+Q12. How do I know the result is stable and not down to chance?
+A.   Each simulated shift uses a seed; 8 shifts are evaluated per fleet size and the WORST one is
+     required to meet the target. With the same seed the shift repeats exactly.
+
+Q13. Why is the service per stop (load+unload+wait)/2?
+A.   The Excel file measures total times per trip; they are split equally between pickup and
+     delivery. It is a simplification that does not change the total per trip.
+
+
+================================================================================================
+12. IF SOMETHING GOES WRONG
+================================================================================================
+
+ "pip: command not found" / "zsh: command not found: pip"
+      On Mac use a virtual environment (section 3.1) or "python3 -m pip install -r requirements.txt".
+ "streamlit: command not found" / "'streamlit' is not recognised"
+      The environment is not active: "source .venv/bin/activate" (Mac) or ".venv\Scripts\activate"
+      (Windows). Or run: python3 -m streamlit run app.py
+      (Windows without activating: .venv\Scripts\python.exe -m streamlit run app.py)
+ PowerShell: "running scripts is disabled on this system" (Activate.ps1)
+      See section 3.2: skip the activation (option A), use CMD (B) or
+      "Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned" (C).
+ "ModuleNotFoundError: No module named 'openpyxl'" (or plotly, etc.)
+      They need installing: "pip install -r requirements.txt" inside THIS folder's environment.
+ The browser does not open by itself
+      Go manually to http://localhost:8501 .
+ "Port 8501 is already in use"
+      Another instance is open. Close it with Ctrl+C or use: streamlit run app.py --server.port 8502
+ The animation does not appear or is slow
+      Change the speed to "Fast", lower the browser zoom, or untick "Show the circuit paths in the
+      background".
+ Uploading the Excel shows ❌
+      Read the message: it says the row and the column. Common causes: a station name that differs
+      between the sheets (spaces or different capitals), empty load or frequency, cells with text
+      in numeric columns, sheets that are not named "Stations" and "Routes".
+ "No route is suitable for a robot with these data"
+      All are marked "No" or exceed the capacity. Change the capacity in the left panel or mark
+      routes as "Yes" in Step 0.
+ I changed something and want to go back to the initial values
+      Reload the browser page (F5). In Step 0 you can also press "↺ Restore the original data".
+ A number does not match this guide
+      Check that the left-panel controls and the Module 3 assumptions are at their initial values;
+      this guide uses the initial values and the example data.
+
+
+================================================================================================
+13. GLOSSARY
+================================================================================================
+
+ AMR              Autonomous Mobile Robot for internal transport.
+ Circuit          Path that joins several routes in a single trip: it picks up several loads and
+                  delivers them in order, and returns to the start.
+ Cycle            A complete trip of a route or circuit. Cycle time = travel + service.
+ Consolidation    Joining compatible routes to travel fewer metres and make fewer trips.
+ Congestion       Extra travel time due to traffic and waiting in aisles.
+ Availability     % of the time a robot is operational (the rest: failures and maintenance).
+ FTE / position   Full-time-equivalent paid position (1,800 h per year in the paper).
+ Fleet            Set of robots.
+ Frequency        Trips per shift of a route.
+ Fleet management Software that assigns orders to robots and plans battery charging.
+ Intervention     A moment when a person solves a problem of the robot.
+ Payback          Years to recover the investment (investment / annual saving, undiscounted).
+ Residual         % of the automated work that still needs a person.
+ Seed             Number that fixes the "randomness" of the simulation; the same seed repeats the shift.
+ Window           Maximum minutes between the material being requested and arriving.
+ Subscription break-even
+                  Cost per position at which the subscription costs the same as consolidation only.
+
+
+================================================================================================
+14. TRYING OTHER SCENARIOS
+================================================================================================
+
+ - Change just one number: edit the Step 0 table (for example, the frequency of a route) and watch
+   everything change.
+ - Change plant: download the template, fill it in with another plant (or with 5 invented routes)
+   and upload it. The tool works with anything from 1 route to hundreds (above 300 routes it warns
+   that it may take a few seconds).
+ - Mark a route as "No" automatable: it stays with people and is not mixed with the robot ones.
+ - Try the "all manual" case: the warning appears saying that no route is suitable for a robot.
+ - Try another shift pattern (1 shift of 12 h, for example): hours, robots and costs are recalculated.
+
+End of the guide.
